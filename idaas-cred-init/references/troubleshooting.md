@@ -28,9 +28,8 @@ status 的 config_state=loaded 只说明选中配置已读取；cache_readabilit
 | 本地版本低于 GitHub 最新 release | 按 A0 从最新 release 重新下载安装，或 `go install github.com/aliyunidaas/alibaba-cloud-idaas@latest`。 |
 | 本地版本高于 GitHub 最新 release | 可能是开发版或自行构建版本；不自动降级，提示后继续。 |
 | 本地版本无法解析 | 将当前安装视为无效，重新安装 GitHub 最新 release；版本比较必须支持 prerelease。 |
-| aliyun-cli 未安装 | `aliyun version` 检测。按 `references/install-guides.md` 的 aliyun-cli 小节安装。不阻塞 aws-cli / tccli 接入。 |
-| aws-cli 未安装 | `aws --version` 检测。按 `references/install-guides.md` 的 aws-cli 小节安装。不阻塞 aliyun-cli / tccli 接入。 |
-| TCCLI 未安装 | `tccli --version` 检测。按 `references/install-guides.md` 的 tccli 小节安装。不阻塞 aliyun-cli / aws-cli 接入。  |
+| 所选云 CLI 缺失或现有版本不可用 | 按 [云 CLI 安装与重试](install-guides.md#使用-broker-准备云-cli) 检查安装能力、获得授权并逐项处理。用户可继续生成配置，安装完成后再验证。 |
+| 新会话中云 CLI 命令找不到，或 PATH 命中旧版 | Broker 支持时用 `install-cloud-cli --check <工具>` 查找兼容副本；使用 `Reusing` 输出中的绝对路径。 |
 
 ## 发现阶段
 
@@ -80,6 +79,7 @@ status 的 config_state=loaded 只说明选中配置已读取；cache_readabilit
 | `~/.aws/` 写入失败 | 检查目录权限或手动创建（Mac/Linux: `mkdir -p ~/.aws`; Windows PowerShell: `New-Item -ItemType Directory -Force "$env:USERPROFILE\.aws"`）。 |
 | `~/.tccli/` 写入失败 | 检查目录权限或手动创建（Mac/Linux: `mkdir -p ~/.tccli`; Windows PowerShell: `New-Item -ItemType Directory -Force "$env:USERPROFILE\.tccli"`）。 |
 | profile 名冲突 | 两个实例的同名角色生成同名 profile。使用 `--prefix` 区分不同实例（如 `--prefix acme-prod`）。 |
+| 补装 TCCLI 后已有 `<profile>.credential` | 如果已确认它属于要继续使用的角色，直接用原 profile 验证。凭证过期按流程 C 刷新指定文件。归属不明或配置不同角色时，为新配置使用不同的 `--prefix`，保留已有文件。 |
 
 ## 验证阶段
 
@@ -91,6 +91,7 @@ status 的 config_state=loaded 只说明选中配置已读取；cache_readabilit
 | aws-cli profile 不存在 | 确认 `--target aws-cli` 是否指定。仅核对具名 section、region 和生成的非敏感命令，不回显配置或 credentials 文件。 |
 | tccli credential 不存在或为空 | 确认 `--target tencentcloud-cli` 是否指定。手动检查 Mac/Linux: `ls ~/.tccli/*.credential`; Windows PowerShell: `Get-ChildItem "$env:USERPROFILE\.tccli\*.credential"`。。 |
 | 验证超时 | 网络延迟。直接重试 `aliyun --profile <p> sts GetCallerIdentity`、`aws --profile <p> sts get-caller-identity` 或 `tccli --profile <p> sts GetCallerIdentity`。 |
+| STS 成功但账号或角色不匹配 | 按[云角色身份核验](configuration-compatibility.md#云角色身份核验)比较同一实例的所选角色与实际云身份，并检查具名 profile、实际配置文件和环境覆盖。核对完成前保留默认身份。 |
 
 ## 配置兼容性与明确错误
 

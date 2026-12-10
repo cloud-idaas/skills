@@ -1,6 +1,16 @@
-# CLI 安装引导（未安装时使用）
+# 云 CLI 安装引导
 
-A0 检测到用户需要但尚未安装的 CLI 时，按本文件对应小节引导安装。安装验证通过后回到 A0 继续（**不阻塞**其他已安装 CLI 的 onboard 流程）。
+## 使用 Broker 准备云 CLI
+
+确认所选 Broker 的顶层帮助列出 `install-cloud-cli`。按用户意图选择 `aliyun-cli`、`aws-cli` 或 `tencentcloud-cli`。安装命令用空格分隔工具名，`onboard --target` 用逗号分隔配置目标。
+
+1. 子命令帮助列出 `--check` 时，先运行 `<bin> install-cloud-cli --check aliyun-cli aws-cli`（只列本轮选中的工具）。Broker 运行本机程序的版本或帮助命令，不下载或安装工具，也不写凭证配置。Broker 和被探测的程序可能生成本地诊断日志或目录。逐项记录 `Reusing` 输出中的工具、版本和绝对路径，包括 PATH 之外的托管副本，即使其中一项失败导致命令退出非零。`no local executable found` 表示该工具缺失；提示 `--upgrade` 表示已有副本不兼容或不可运行。兼容工具直接复用。
+2. 对缺失工具在用户授权后调用 `<bin> install-cloud-cli <工具>`。如果已有副本不兼容或无法运行，说明原因并单独确认，只对已批准的工具执行 `<bin> install-cloud-cli --upgrade <工具>`。初次安装授权仅涵盖缺失的工具。Windows 安装或升级 AWS CLI 前，说明官方当前用户 MSI 会把 AWS CLI 安装目录加入用户 PATH，将此影响一并纳入本次确认。
+3. 记录 `Installed` 或 `Reusing` 输出中的工具、版本和绝对路径。失败项按实际原因及厂商安装指南处理，修复后可在原授权范围内仅重试失败工具。验证凭证、切换默认身份或给用户示例时，使用已验证路径防止命中 PATH 上的旧版。可向用户说明如何将正确目录加入 PATH。
+
+旧版 Broker 缺少 `--check` 时，用已记录的绝对路径或 PATH 上的实际程序运行版本命令。阿里云 CLI 需运行 `aliyun version`，并在 `aliyun configure --help` 中确认 v3 支持 External 模式。AWS 用 `aws --version` 确认 v2，腾讯云用 `tccli --version` 确认 v3 或更新版本。未找到可用工具时按上面的授权流程处理；普通 `install-cloud-cli` 可能下载并安装工具，不能作为仅检查本机版本的命令使用。
+
+旧版 Broker 缺少安装子命令，或当前平台需要手动安装时，按以下厂商指引提示用户。用户可先继续生成配置。手动装好后验证实际路径，再执行相应的云 CLI 验证。
 
 ## aliyun-cli
 
