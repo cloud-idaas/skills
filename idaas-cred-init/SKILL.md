@@ -1,13 +1,13 @@
 ---
 name: idaas-cred-init
-description: 给本机 阿里云 skill / aliyun-cli / aws-cli / tccli 配置 IDaaS 无 AK 凭证（短时 STS 自动续期）。当用户提到云凭证接入、无 AK 登录、查询云角色（含权限模板创建/授权的角色发现）、token 刷新、登出或排查接入失败时使用。只做编排，不接触凭证本身。
+description: 给本机 阿里云 skill / aliyun-cli / aws-cli / tccli 配置 IDaaS 无 AK 凭证（短时 STS 自动续期），接入时可经用户确认按需安装云 CLI。当用户提到云凭证接入、无 AK 登录、查询云角色（含权限模板创建/授权的角色发现）、token 刷新、登出或排查接入失败时使用。只做编排，不接触凭证本身。
 metadata:
-  version: "0.3.1"
+  version: "0.3.2"
 ---
 
 # 云凭证接入（thin orchestration）
 
-把开发者本机接入 IDaaS 无 AK 凭证的流程编排成一步引导：底层是 `alibaba-cloud-idaas` broker 的 `onboard` 命令（实例发现 → login → 发现角色 → 生成 profile + CLI 配置）。
+通过 `alibaba-cloud-idaas` Broker 接入 IDaaS 无 AK 凭证。用户需要安装云 CLI 时，先按需执行 `install-cloud-cli`。再用 `onboard` 发现实例、登录、发现角色并生成配置。
 
 目标：**一次登录，本机所有 aliyun-cli / aws-cli / tccli / 云 SDK 就近拿到 IDaaS 按权限换发的短时 STS，不落任何长期 AK。**
 
@@ -29,7 +29,7 @@ metadata:
 
 | 用户意图 | 路由到 | 核心命令 |
 |---------|--------|---------|
-| "接入凭证" / "配置 CLI" / "onboard" | **流程 A：接入** | `onboard --instance <域名> --target <已安装的CLI>` |
+| "接入凭证" / "配置 CLI" / "onboard" | **流程 A：接入** | 按需 `install-cloud-cli <所选工具>`，再 `onboard --instance <域名> --target <配置目标>` |
 | "看看我能用哪些角色" / "查看云角色" / "我申请过哪些权限模板" | **流程 B：查询角色** | `show roles --instance <域名>` |
 | "token 过期了吗" / "token 过期了" / "刷新登录" / "aliyun/aws 报错" | **流程 C：刷新登录** | `login --profile <p>` 或 `login --instance <域名>` |
 | "登出" / "清除凭证" | **流程 D：登出** | `logout --profile <p>` |
@@ -62,7 +62,7 @@ metadata:
 4. **已安装 → 与最新 `VERSION` 比较**（语义化版本规则，正确处理 prerelease，不用字符串字典序）：
    - 本地版本低 → 按第 3 步下载升级；等于 → 继续；高于（如开发版）→ 不自动降级，提示后继续。
    - 本地版本无法解析或 `<bin> version` 执行失败 → 视为无效安装，按第 3 步重装。
-5. **检测已安装的 CLI 工具**：`aliyun version` / `aws --version` / `tccli --version` 逐个检测；按 broker 实际支持且已安装的 CLI 建议 `--target` 值（如三者都装 → `--target aliyun-cli,aws-cli,tencentcloud-cli`）。用户需要但未安装的 CLI → 按 `references/install-guides.md` 对应小节引导安装，**不阻塞**其他 CLI 的 onboard。
+5. **发现安装能力**：用已选定的 `<bin> --help` 检查顶层命令列表是否有 `install-cloud-cli`，然后用 `<bin> install-cloud-cli --help` 确认是否列出 `--check` 和 `--upgrade`。以实际帮助为准，旧版退出码 0 不能证明支持子命令。等 A1 确定目标云后再检查对应工具。
 6. **成功判据**：`<bin> version` 可运行，且已完成与 GitHub 最新 release 的比较；若 GitHub 查询失败但已有可运行 broker，明确提示未完成最新版校验后可进入 A1。版本新旧检查与模板角色发现能力检查分开记录，按 [配套版本核验](references/role-discovery.md#配套版本核验) 分级处理；常规接入可继续，模板角色专项验收须先确认配套能力。
 
 ### 配置兼容性检查
@@ -76,13 +76,21 @@ metadata:
   - **无 profile**（首次接入）：**一条消息**同时收集：
     - **实例域名 `<domain>`**（必填，如 `acme.aliyunidaas.com`，含/不含 `https://` 皆可，自动规范化）。
     - **`--client-id`**（可选，省略时使用内置 `iap_cloud_idaas_cli` 系统应用）。该应用的客户端 scope 授权不等于用户授权：用户还须有该应用访问权限及所需 PAM scope；系统应用可能不显示在普通应用列表。相关拒绝按 troubleshooting 的登录阶段排查。仅当用户有自己的 broker 客户端应用时传入覆盖。
-    - 告知 A0 检测到的 CLI 工具，建议 `--target` 值；用户可覆盖。
+    - **目标云 CLI**（`aliyun-cli`、`aws-cli`、`tencentcloud-cli`）。用户还未确定目标云时，先确认目标或按流程 B 查可用角色，避免凭本机工具列表推断用户需要哪些云。
     - 可选：`--vpc` / `--prefix`（默认按厂商自动选择），不提则用默认。
 - 使用 AWS 时说明 ARN 的 partition 只决定兼容默认地域，不代表业务资源地域；用户要求覆盖且 CLI 支持时才传 `--aws-region`，不擅自改写已有合法地域。
-- 汇总参数并确认实例发现端点属于本轮获授权环境，再交 A2；测试使用独立绝对配置路径并保留该路径到后续查询和刷新。
+- 汇总参数并确认实例发现端点属于本轮获授权环境。测试使用独立绝对配置路径并保留该路径到后续查询和刷新。
+
+### A1.1 准备所选云 CLI
+
+- 只准备用户选择的工具。用户要求仅配置或指定 `--target none` 时跳过工具检查和安装。其他情况按 [安装与重试流程](references/install-guides.md#使用-broker-准备云-cli) 先探测本机工具，复用兼容副本，缺失时按用户已授权的范围安装。已有副本需升级或修复时，单独确认对应工具，再带 `--upgrade` 重试。
+- 用户暂缓安装、安装失败或旧版只支持手动安装时，仍可按用户选择生成对应工具的配置，或仅接入其余目标。说明暂不可用工具的验证状态。记录每个可用工具实际验证过的可执行文件路径，留给 A6、A7 和完成示例。
+- **补装或升级可执行文件后，按目标判断配置是否已就绪**。如果用户要继续使用此前接入的 profile，核对实例、client-id、角色、profile 名称和配置路径。根据此前的目标配置成功记录或用户确认，并核对所用云 CLI 的具名配置仍存在。腾讯云只检查 `.credential` 文件是否存在，文件名本身不能确认身份，不读取其内容。对已确认的配置直接转 A6/A7，继续使用原 profile；腾讯云凭证过期时转流程 C。仅安装工具的请求在工具验证完成后结束。
+- 只有需要写入配置的目标才进入 A2；多个目标可分别复用或写入。如果目标 TCCLI profile 已有 `.credential`，但无法确认其归属，或用户要接入不同角色或实例，按 [配置写入阶段](references/troubleshooting.md#配置写入阶段) 为新配置选用不同的 `--prefix`，保留原有文件。
 
 ### A2 后台启动 onboard
 
+- `onboard` 负责凭证接入和配置生成。`--target` 选择配置目标，即使本机暂时缺少该工具，仍可为有对应角色的目标生成配置。
 - 首次：`<bin> onboard --instance <domain> [--client-id <app_id>] [--target ..] [--vpc] [--prefix ..] > <log> 2>&1`
 - 非首次（已有 profile）：`<bin> onboard [--target ..] > <log> 2>&1`（--instance / --client-id 自动推断）
 - **后台运行**（因阻塞在设备码轮询等待人工 MFA）。
@@ -101,43 +109,45 @@ metadata:
 
 ### A5 读取生成结果
 
-- 读取完整退出状态、`SUCCESS <target>`/`FAILED <target>` 和生成数量，再跑 `<bin> show profiles [--config <绝对配置路径>]`。只有对应 target 实际写入成功，才报告该工具接入成功；旧 CLI 的退出码 0 不能代替文件/错误检查。
+- 读取完整退出状态、`SUCCESS <target>`/`FAILED <target>` 和生成数量，再跑 `<bin> show profiles [--config <绝对配置路径>]`。分别报告目标配置是否写入、本机工具是否可用，以及后续调用是否已验证。旧 CLI 的退出码 0 不能代替文件/错误检查。
 - 自动化需要结构化结果时，仅在 help 支持后使用 `--result-file <全新绝对路径.json>`。该文件与登录提示分离，读取 schema_version、status、stage、broker_config_saved 和 targets；不覆盖旧结果文件，不把失败 target 的 configuration_files 当作全部已写成功。结果文件写入失败也会非零退出，不能因此断言云配置未生成。
 - N≥1 → A6；N=0 → references/troubleshooting.md（列角色阶段）。只有 Broker 完整发现所有页且成功退出，才可把结果作为完整角色列表；分页失败或超限不得当作成功或“没有授权”。
 
-### A6 选择验证角色及是否修改默认身份
+### A6 选择验证角色
 
-按云厂商展示本轮生成的 profile，让用户选择本次验证使用的角色。单角色可直接用该角色验证，但不能据此擅自覆盖任何既有默认身份。多个角色不能由名称、返回顺序或模板创建标志预选。
+按云厂商展示本轮生成或已确认复用的 profile，让用户选择本次验证使用的角色。单角色可直接用该角色验证，但不能据此擅自覆盖任何既有默认身份。多个角色不能由名称、返回顺序或模板创建标志预选。需要调用云 CLI 时使用 A1.1 记录的可执行文件路径。
 
-角色信息按流程 B 的六列规则展示。需要核对身份时，先用同一实例/client-id/config 的 `show roles --json` 取得角色 ID/ARN。`show profiles` 仅列名称和 provider，不含 ARN，也不支持 `--json`，不能据此按名称猜测映射。可使用本地解析程序从本轮独立 Broker 配置中仅提取 profile 名称及 `cloud_account_token` 下的 `instance_id`、`cloud_account_role_external_id` 非凭证字段，与角色 ARN 精确匹配；只向会话输出这些白名单字段，不输出整个配置、其他嵌套字段或凭证缓存。匹配不唯一时请用户明确 profile，不自行选择。六列表格编号仅对应本次列表，不代替 profile 标识。
+角色信息按流程 B 的六列规则展示。身份验证前，先用同一实例/client-id/config 的 `show roles --json` 取得角色 ID/ARN，或沿用本轮从该上下文取得的角色数据。`show profiles` 仅列名称和 provider，不含 ARN，也不支持 `--json`，不能据此按名称猜测映射。可使用本地解析程序从本轮独立 Broker 配置中仅提取 profile 名称及 `cloud_account_token` 下的 `instance_id`、`cloud_account_role_external_id` 非凭证字段，与角色 ARN 精确匹配；只向会话输出这些白名单字段，不输出整个配置、其他嵌套字段或凭证缓存。匹配不唯一时请用户明确 profile，不自行选择。六列表格编号仅对应本次列表，不代替 profile 标识。
 
 默认保留各工具既有身份，A7 一律显式传 `--profile`。首次空配置时 CLI 可能初始化 Broker/阿里云 current；如实报告实际值。AWS 新版只写具名 profile，不能把“已生成”说成“已设默认”。
 
-只有用户明确选择更改默认时，分别说明并执行：
-
-- 阿里云：`aliyun configure switch --profile <chosen>`，只影响阿里云 CLI。
-- Broker：确认 `configure switch --help` 支持后，运行 `<bin> configure switch --profile <chosen> [--config <绝对配置路径>]`，只影响 Broker。旧 CLI 不支持时保留现有值，继续用显式 profile，不编造参数或改写其他实例配置。
-- AWS：优先使用显式 `--profile`，或按用户要求在其实际会话中设置 `AWS_PROFILE`。若要求持久更改 default，按配置参考先检查已有 provider、credentials 和环境覆盖，单独确认影响；不得重拼遗漏 `--config` 的 credential_process，也不静默覆盖 SSO 默认。
-- 腾讯云：优先显式 profile。只有用户要求持久默认时，说明并确认 shell/用户环境变量影响，再设置 TCCLI_PROFILE；不自动追加用户 shell 配置。
-
-选择或写入后，支持时通过 `<bin> show status --profile <chosen> [--config <绝对配置路径>]` 核对 Broker/阿里云/AWS 各侧状态。默认身份不同不等于错误，也不能自动同步为同一值。
-
 ### A7 验证（按已配置的 CLI 分别验证）
 
+- 以下命令的 `aliyun`、`aws` 和 `tccli` 用 A1.1 记录的实际路径执行。工具暂不可用时，报告配置结果及尚未验证的原因。
 - **aliyun-cli 已安装且 --target 含 aliyun-cli**：
   `aliyun --profile <chosen> sts GetCallerIdentity` → 退出 0 + JSON 含 `AccountId/Arn`（可展示）；失败 → references/troubleshooting.md（A7 验证阶段）。
 - **aws-cli 已安装且 --target 含 aws-cli**：
   `aws --profile <chosen> sts get-caller-identity` → 退出 0 + JSON 含 `UserId/Arn`（可展示）；失败 → references/troubleshooting.md（A7 验证阶段）。
 - **tccli 已安装且 --target 含 tencentcloud-cli**：
   `tccli --profile <chosen> sts GetCallerIdentity` → 退出 0 + JSON 含 `AccountId/Arn`（可展示）；失败 → references/troubleshooting.md（A7 验证阶段）。
+- 按[云角色身份核验](references/configuration-compatibility.md#云角色身份核验)将实际返回的账号和角色与 A6 选中的身份逐项匹配，首次生成和后续复用都适用。仅调用成功、拿到同账号的另一个角色或只能识别账号时，分别报告可确认的结果，不将其标为所选角色验证通过。
 - **每个 CLI 独立验证、独立报告**。一个失败不影响另一个的报告。
 - **验证失败 ≠ 接入失败**：profile 已就绪时，告知用户"修复后直接重试，无需重新 onboard"。
 - 边界：**不**运行 `<bin> fetch-token`、**不**捕获其 stdout。
 
+仅在所选身份通过 A7 核验且用户明确要求切换默认时，执行对应操作：
+
+- 阿里云：`aliyun configure switch --profile <chosen>`，只影响阿里云 CLI。
+- Broker：确认 `configure switch --help` 支持后，运行 `<bin> configure switch --profile <chosen> [--config <绝对配置路径>]`，只影响 Broker。旧 CLI 不支持时保留现有值，继续用显式 profile，不编造参数或改写其他实例配置。
+- AWS：优先使用显式 `--profile`，或按用户要求在其实际会话中设置 `AWS_PROFILE`。若要求持久更改 default，按配置参考先检查已有 provider、credentials 和环境覆盖，单独确认影响；不得重拼遗漏 `--config` 的 credential_process，也不静默覆盖 SSO 默认。
+- 腾讯云：优先显式 profile。只有用户要求持久默认时，说明并确认 shell/用户环境变量影响，再设置 TCCLI_PROFILE；不自动追加用户 shell 配置。
+
+选择或写入后，支持时通过 `<bin> show status --profile <chosen> [--config <绝对配置路径>]` 核对 Broker/阿里云/AWS 各侧状态。保留各工具原有默认身份，除非用户要求变更。
+
 ### A8 完成
 
 - 列出可用 profile、各工具实际默认和本轮验证结果；没有变更的默认明确保留，不宣称已同步。
-- 给示例（按已配置的 CLI 分别给）：
+- 按已配置的 CLI 给示例。命令名当前解析到其他副本或尚未加入 PATH 时，示例使用 A1.1 记录的绝对路径：
   - aliyun: `aliyun --profile <p> oss ls`
   - aws: `aws --profile <p> s3 ls`
   - tccli: `tccli --profile <p> cvm DescribeRegions`
@@ -146,7 +156,7 @@ metadata:
   - access token 过期：`<bin> login --profile <p> [--config <本轮绝对配置路径>]` 刷新（--instance / --client-id 自动从 profile 读），不重跑 onboard。
   - refresh token 过期（长期未用）：确认该阶段错误后，用 `<bin> login --profile <p> [--config <本轮绝对配置路径>] --force-new` 重新授权，保留原实例和客户端上下文。
   - 清除选中登录缓存：按流程 D 先预览并确认；保留本轮配置上下文及 profile 配置，不自行执行全局登出。
-  - 后续追加 CLI 工具或刷新角色：直接 `<bin> onboard`（--instance / --client-id 自动推断）。
+  - 后续追加云 CLI：选择目标后按 A1.1 准备工具和核对具名配置。沿用已确认的 profile 时直接验证；只有需要生成配置的目标才执行 `onboard --target <配置目标>`。仅重新查看角色按流程 B 用 `show roles`。用户明确要求刷新 Broker profile 时，经 help 确认支持后执行 `<bin> onboard --target none`，沿用已确认的实例、客户端及配置路径。
 
 ---
 
@@ -167,7 +177,7 @@ metadata:
    - **数量展示规则**：完整消费分页后，角色总数 ≤50 时直接展示全部；>50 时仅在会话展示前 50 条，并明确说明“共 N 条，当前展示前 50 条”，生成含全部角色、完整六列及连续编号的本地文件，提供可点击下载链接。文件与会话必须来自同一次查询、保持相同顺序及编号；用户可提供文件中的任意编号选择角色。不得将展示限制当作查询上限，不截断描述。使用 `--json` 时由 Skill 生成文件和会话预览；普通 CLI 文本输出会给出前 50 条及完整编号文本文件路径，Skill 应将其转为下载链接。文件只含角色展示元数据，不含凭证。
    - 单云无需另列厂商，多云按厂商分组；编号在本次完整列表中唯一，选择后按对应角色 ID/ARN 核对身份及 profile。
    - 模板关联不代表本次授权来源，描述不等同实际策略；不得据此过滤、预选角色或修改默认身份。状态仍由 Broker 按原逻辑判断，表格不新增状态列。
-6. 询问"要接入吗？"——是 → 转流程 A（已有 profile 则跳过 A1）；否 → 结束。
+6. 询问"要接入吗？"——是 → 转流程 A，沿用已确认的实例、client-id 和角色，按 A1/A1.1 确认目标、工具和配置；否 → 结束。
 
 ---
 
@@ -181,7 +191,7 @@ metadata:
    - **确认必须重新授权**：同一命令加 `--force-new`，仍保留 profile/config 上下文。无 profile 时才收集明确实例和客户端，不借用其他实例的配置。
    - 原因不确定时先记录错误阶段和可用请求标识，不自动切换到另一个实例或强制重新授权。
 3. 仅当实际生成设备码时呈现链接、等待人工操作（同 A3-A4）；再次出现授权页按阶段参考记录，不直接认定又做了一次身份认证。
-4. 验证：
+4. 验证时使用已确认的云 CLI 路径。路径未记录、不可运行或版本不兼容时，按 [安装与重试流程](references/install-guides.md#使用-broker-准备云-cli) 重新定位兼容工具的绝对路径。缺失时由用户决定是否安装。需要验证所选角色时沿用 A7 的账号和角色匹配判据。
    - aliyun: `aliyun --profile <p> sts GetCallerIdentity`
    - aws: `aws --profile <p> sts get-caller-identity`
    - tccli: **静态凭证，用户确认刷新指定文件后**：`<bin> fetch-token --profile <p> [--config <路径>] --output <已确认的绝对凭证文件路径>`，不读取文件/凭证 stdout，再 `tccli --profile <p> sts GetCallerIdentity`。

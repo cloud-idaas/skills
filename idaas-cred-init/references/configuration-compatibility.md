@@ -20,6 +20,16 @@ profile 冲突不能通过删除原配置解决。相同身份应继续复用已
 
 身份验证使用 `aws --profile <chosen> sts get-caller-identity`。环境/命令行地域覆盖仍需按 AWS CLI 规则检查。`InvalidClientTokenId` 不能直接等同于 IDaaS 登录失效。
 
+## 云角色身份核验
+
+用同一实例、client-id 和 Broker 配置下 `show roles --json` 返回的 `cloudAccountRoleExternalId` 确定所选角色。使用具名云 CLI profile 执行 `GetCallerIdentity` 后，检查响应中的实际账号和角色。只处理这类身份字段，不读取凭证内容。
+
+- **阿里云**：从 `acs:ram::<账号>:role/<角色名>` 取预期账号和角色名，匹配响应 `AccountId` 和 `Arn` 中的账号与 `assumed-role/<角色名>/<会话名>`。允许 ARN 的服务字段为 `ram` 或 `sts`；会话名不参与角色比较。
+- **AWS**：从 `arn:<分区>:iam::<账号>:role/<路径>/<角色名>` 取预期分区、账号和末段角色名（无路径时直接取角色名），匹配响应的 `Account` 和 `Arn` 中的 `arn:<分区>:sts::<账号>:assumed-role/<角色名>/<会话名>`。逐项比较完整字段。
+- **腾讯云**：从 `qcs::cam::uin/<账号>:role/<角色ID>` 或 `roleName/<角色名>` 取预期账号和角色。核对响应 `AccountId` 与 ARN 中的账号。若实际 ARN 为 `qcs::sts:<账号>:assumed-role/<角色ID>`，用可信的同账号 CAM 角色元数据将 `roleName` 对应到数值角色 ID（例如使用现有权限执行只读 `cam GetRole`）；得到 ID 后做精确比较。无权限查询或无法得到唯一映射时，报告已验证账号和 STS 调用，具体角色待核验。Broker 内部角色 ID 不能代替 CAM 角色 ID。
+
+缺失字段、未知格式或角色不匹配时，不变更默认身份。优先核对实际使用的云 CLI 绝对路径、具名 profile、配置路径和环境变量覆盖。只有确认角色与预期相符后，才报告该角色验证通过。
+
 ## 默认身份
 
 Broker、aliyun、AWS、tccli 的默认各自独立。保留旧默认，验证使用显式 profile；只有用户明确要求才更改对应工具。
